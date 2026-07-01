@@ -1,0 +1,8 @@
+[build]
+  functions = "netlify/functions"
+  publish = "."
+
+[[redirects]]
+  from = "/api/diagnose"
+  to = "/.netlify/functions/diagnose"
+  status = 200

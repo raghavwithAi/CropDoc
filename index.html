@@ -1,0 +1,625 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>CropDoc — Instant Leaf Diagnosis</title>
+<style>
+  :root{
+    --soil-900:#1f2417;
+    --soil-800:#2b3320;
+    --leaf-500:#5a7d3a;
+    --leaf-400:#7a9c54;
+    --leaf-300:#a4c47e;
+    --cream:#f6f3e9;
+    --clay:#c4683f;
+    --clay-dark:#a3502d;
+    --warn:#d9a441;
+    --danger:#c2493f;
+    --ok:#5a7d3a;
+    --radius:18px;
+    font-size:16px;
+  }
+  *{box-sizing:border-box; -webkit-tap-highlight-color: transparent;}
+  html,body{height:100%;}
+  body{
+    margin:0;
+    font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+    background: var(--soil-900);
+    color: var(--cream);
+    overflow:hidden;
+    overscroll-behavior:none;
+  }
+  #app{
+    position:fixed; inset:0;
+    display:flex; flex-direction:column;
+    max-width:480px; margin:0 auto;
+    background: var(--soil-900);
+  }
+
+  /* ---------- Header ---------- */
+  header{
+    display:flex; align-items:center; justify-content:space-between;
+    padding:14px 18px 10px;
+    flex-shrink:0;
+  }
+  .brand{
+    display:flex; align-items:center; gap:10px;
+  }
+  .brand-mark{
+    width:34px;height:34px;border-radius:10px;
+    background: linear-gradient(155deg, var(--leaf-400), var(--leaf-500));
+    display:flex;align-items:center;justify-content:center;
+    font-size:18px;
+    box-shadow: 0 2px 8px rgba(0,0,0,.3);
+  }
+  .brand-text{
+    font-family: Georgia, 'Times New Roman', serif;
+    font-size: 20px;
+    font-weight:700;
+    letter-spacing: 0.2px;
+  }
+  .brand-text span{ color: var(--leaf-300); }
+
+  select#langSelect{
+    background: var(--soil-800);
+    color: var(--cream);
+    border: 1px solid rgba(255,255,255,.12);
+    border-radius: 999px;
+    padding: 7px 14px;
+    font-size: 13px;
+    font-weight:600;
+  }
+
+  /* ---------- Screens ---------- */
+  .screen{
+    flex:1;
+    display:none;
+    flex-direction:column;
+    min-height:0;
+    padding: 0 18px 18px;
+  }
+  .screen.active{ display:flex; }
+
+  /* ---------- Camera Screen ---------- */
+  #cameraScreen{ padding:0 0 0 0; gap:0; }
+  .camera-wrap{
+    position:relative;
+    flex:1;
+    margin: 0 18px;
+    border-radius: var(--radius);
+    overflow:hidden;
+    background:#000;
+    min-height: 0;
+  }
+  #video{
+    width:100%; height:100%;
+    object-fit:cover;
+    display:block;
+  }
+  .scan-frame{
+    position:absolute; inset: 12%;
+    border: 2px solid rgba(246,243,233,0.55);
+    border-radius: 14px;
+    pointer-events:none;
+  }
+  .scan-frame::before, .scan-frame::after{
+    content:''; position:absolute; width:26px; height:26px;
+    border-color: var(--leaf-300);
+  }
+  .corner{ position:absolute; width:22px; height:22px; border: 3px solid var(--leaf-300); }
+  .corner.tl{ top:-2px; left:-2px; border-right:none; border-bottom:none; border-top-left-radius:10px;}
+  .corner.tr{ top:-2px; right:-2px; border-left:none; border-bottom:none; border-top-right-radius:10px;}
+  .corner.bl{ bottom:-2px; left:-2px; border-right:none; border-top:none; border-bottom-left-radius:10px;}
+  .corner.br{ bottom:-2px; right:-2px; border-left:none; border-top:none; border-bottom-right-radius:10px;}
+
+  .hint-pill{
+    position:absolute; top:14px; left:50%; transform: translateX(-50%);
+    background: rgba(0,0,0,0.45);
+    backdrop-filter: blur(6px);
+    padding: 7px 14px;
+    border-radius:999px;
+    font-size:13px;
+    white-space:nowrap;
+  }
+
+  .camera-controls{
+    flex-shrink:0;
+    display:flex; align-items:center; justify-content:center;
+    gap: 28px;
+    padding: 22px 18px 10px;
+  }
+  .icon-btn{
+    width:48px;height:48px;border-radius:50%;
+    background: var(--soil-800);
+    border: 1px solid rgba(255,255,255,.1);
+    color: var(--cream);
+    font-size:20px;
+    display:flex;align-items:center;justify-content:center;
+    cursor:pointer;
+  }
+  #captureBtn{
+    width:74px;height:74px;border-radius:50%;
+    background: var(--cream);
+    border: 5px solid var(--leaf-400);
+    cursor:pointer;
+    box-shadow: 0 4px 14px rgba(0,0,0,.35);
+  }
+  #captureBtn:active{ transform: scale(0.93); }
+
+  #fileInput{ display:none; }
+
+  /* ---------- Analyzing Screen ---------- */
+  #analyzingScreen{ align-items:center; justify-content:center; text-align:center; gap:18px; }
+  .leaf-spinner{
+    width:64px;height:64px;
+    border-radius: 50%;
+    border: 4px solid rgba(122,156,84,0.25);
+    border-top-color: var(--leaf-400);
+    animation: spin 0.9s linear infinite;
+  }
+  @keyframes spin{ to{ transform: rotate(360deg); } }
+  #analyzingText{ font-size:15px; color: var(--leaf-300); min-height:20px; }
+  #analyzingThumb{
+    width:110px;height:110px;border-radius:16px;object-fit:cover;
+    border: 2px solid rgba(255,255,255,.1);
+    margin-bottom:6px;
+  }
+
+  /* ---------- Result Screen ---------- */
+  #resultScreen{ overflow-y:auto; gap:14px; padding-top:6px; }
+  .result-photo{
+    width:100%; aspect-ratio: 4/3; object-fit:cover;
+    border-radius: var(--radius);
+  }
+  .status-banner{
+    display:flex; align-items:center; gap:12px;
+    padding: 14px 16px;
+    border-radius: 14px;
+    background: var(--soil-800);
+    border-left: 5px solid var(--leaf-400);
+  }
+  .status-banner.warn{ border-left-color: var(--warn); }
+  .status-banner.danger{ border-left-color: var(--danger); }
+  .status-emoji{ font-size:28px; flex-shrink:0; }
+  .status-title{ font-size:17px; font-weight:700; line-height:1.25; }
+  .status-sub{ font-size:13px; color: rgba(246,243,233,0.65); margin-top:2px; }
+
+  .confidence-row{
+    display:flex; align-items:center; gap:10px; font-size:12px; color: rgba(246,243,233,.6);
+  }
+  .confidence-bar{
+    flex:1; height:6px; border-radius:4px; background: rgba(255,255,255,.1); overflow:hidden;
+  }
+  .confidence-fill{ height:100%; background: var(--leaf-400); border-radius:4px; }
+
+  .card{
+    background: var(--soil-800);
+    border-radius: 16px;
+    padding: 16px 18px;
+  }
+  .card h3{
+    margin:0 0 10px; font-size:14px; text-transform:uppercase; letter-spacing:0.06em;
+    color: var(--leaf-300); font-weight:700;
+  }
+  .card p{ margin:0; font-size:14.5px; line-height:1.55; color: rgba(246,243,233,.92); }
+  .steps{ margin:0; padding-left:0; list-style:none; display:flex; flex-direction:column; gap:10px; }
+  .steps li{
+    display:flex; gap:10px; font-size:14.5px; line-height:1.5; color: rgba(246,243,233,.92);
+  }
+  .step-num{
+    flex-shrink:0; width:22px;height:22px;border-radius:50%;
+    background: var(--leaf-500); color:white; font-size:12px; font-weight:700;
+    display:flex;align-items:center;justify-content:center; margin-top:1px;
+  }
+
+  .action-row{ display:flex; gap:10px; }
+  .btn{
+    flex:1;
+    padding: 13px 16px;
+    border-radius: 14px;
+    border:none;
+    font-size: 14.5px;
+    font-weight:700;
+    cursor:pointer;
+    display:flex; align-items:center; justify-content:center; gap:8px;
+  }
+  .btn-primary{ background: var(--leaf-400); color: var(--soil-900); }
+  .btn-secondary{ background: var(--soil-800); color: var(--cream); border: 1px solid rgba(255,255,255,.15); }
+  .btn.speaking{ background: var(--clay); color: var(--cream); }
+
+  .scan-again{
+    width:100%;
+    padding:14px;
+    margin-top:4px;
+    border-radius:14px;
+    border: 1px dashed rgba(255,255,255,.25);
+    background:transparent;
+    color: var(--cream);
+    font-size:14.5px;
+    font-weight:600;
+    cursor:pointer;
+  }
+
+  .toast{
+    position:absolute; bottom:18px; left:18px; right:18px;
+    background: var(--danger);
+    color:white;
+    padding:12px 16px;
+    border-radius:12px;
+    font-size:13.5px;
+    text-align:center;
+    z-index:50;
+    box-shadow: 0 4px 14px rgba(0,0,0,.4);
+  }
+</style>
+</head>
+<body>
+<div id="app">
+
+  <header>
+    <div class="brand">
+      <div class="brand-mark">🌿</div>
+      <div class="brand-text">Crop<span>Doc</span></div>
+    </div>
+    <select id="langSelect">
+      <option value="en-IN" data-name="English">English</option>
+      <option value="hi-IN" data-name="Hindi">हिंदी</option>
+      <option value="mr-IN" data-name="Marathi">मराठी</option>
+    </select>
+  </header>
+
+  <!-- CAMERA SCREEN -->
+  <div id="cameraScreen" class="screen active">
+    <div class="camera-wrap">
+      <video id="video" autoplay playsinline muted></video>
+      <div class="scan-frame">
+        <div class="corner tl"></div><div class="corner tr"></div>
+        <div class="corner bl"></div><div class="corner br"></div>
+      </div>
+      <div class="hint-pill" id="hintPill">Center one leaf in the frame</div>
+    </div>
+    <div class="camera-controls">
+      <div class="icon-btn" id="galleryBtn" title="Upload photo">🖼️</div>
+      <button id="captureBtn"></button>
+      <div class="icon-btn" id="flipBtn" title="Switch camera">🔄</div>
+    </div>
+    <input type="file" id="fileInput" accept="image/*" capture="environment">
+  </div>
+
+  <!-- ANALYZING SCREEN -->
+  <div id="analyzingScreen" class="screen">
+    <img id="analyzingThumb" src="" alt="">
+    <div class="leaf-spinner"></div>
+    <div id="analyzingText">Looking closely at the leaf…</div>
+  </div>
+
+  <!-- RESULT SCREEN -->
+  <div id="resultScreen" class="screen">
+    <!-- populated by JS -->
+  </div>
+
+</div>
+
+<script>
+/* =====================================================
+   CONFIG
+   The Gemini API key lives server-side in the Netlify
+   function (netlify/functions/diagnose.js), set via the
+   GEMINI_API_KEY environment variable in Netlify's
+   dashboard. The browser never sees it.
+===================================================== */
+const DIAGNOSE_ENDPOINT = "/api/diagnose";
+
+/* =====================================================
+   STATE
+===================================================== */
+let stream = null;
+let facingMode = "environment";
+let capturedDataUrl = null;
+let currentLang = "en-IN";
+let speakingNow = false;
+
+const $ = (id) => document.getElementById(id);
+const screens = {
+  camera: $("cameraScreen"),
+  analyzing: $("analyzingScreen"),
+  result: $("resultScreen"),
+};
+
+function showScreen(name){
+  Object.values(screens).forEach(s => s.classList.remove("active"));
+  screens[name].classList.add("active");
+}
+
+/* =====================================================
+   CAMERA
+===================================================== */
+async function startCamera(){
+  try{
+    if (stream) stream.getTracks().forEach(t => t.stop());
+    stream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: { ideal: facingMode } },
+      audio: false
+    });
+    $("video").srcObject = stream;
+  }catch(err){
+    $("hintPill").textContent = "Camera unavailable — use upload instead";
+    console.error(err);
+  }
+}
+
+$("flipBtn").addEventListener("click", () => {
+  facingMode = facingMode === "environment" ? "user" : "environment";
+  startCamera();
+});
+
+$("galleryBtn").addEventListener("click", () => $("fileInput").click());
+
+$("fileInput").addEventListener("change", (e) => {
+  const file = e.target.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = (ev) => {
+    capturedDataUrl = ev.target.result;
+    runAnalysis();
+  };
+  reader.readAsDataURL(file);
+});
+
+$("captureBtn").addEventListener("click", () => {
+  const video = $("video");
+  if (!video.videoWidth) return;
+  const canvas = document.createElement("canvas");
+  canvas.width = video.videoWidth;
+  canvas.height = video.videoHeight;
+  canvas.getContext("2d").drawImage(video, 0, 0);
+  capturedDataUrl = canvas.toDataURL("image/jpeg", 0.85);
+  runAnalysis();
+});
+
+/* =====================================================
+   LANGUAGE
+===================================================== */
+$("langSelect").addEventListener("change", (e) => {
+  currentLang = e.target.value;
+});
+
+/* =====================================================
+   GEMINI ANALYSIS
+===================================================== */
+const ANALYZING_PHRASES = [
+  "Looking closely at the leaf…",
+  "Checking for common diseases…",
+  "Comparing against known patterns…",
+  "Almost ready…"
+];
+
+function cycleAnalyzingText(){
+  let i = 0;
+  $("analyzingText").textContent = ANALYZING_PHRASES[0];
+  return setInterval(() => {
+    i = (i + 1) % ANALYZING_PHRASES.length;
+    $("analyzingText").textContent = ANALYZING_PHRASES[i];
+  }, 1400);
+}
+
+async function runAnalysis(){
+  $("analyzingThumb").src = capturedDataUrl;
+  showScreen("analyzing");
+  const textCycle = cycleAnalyzingText();
+
+  try{
+    const result = await callGemini(capturedDataUrl);
+    clearInterval(textCycle);
+    renderResult(result);
+    showScreen("result");
+  }catch(err){
+    clearInterval(textCycle);
+    console.error(err);
+    showToast(err.message || "Something went wrong. Try again.");
+    showScreen("camera");
+  }
+}
+
+function langName(code){
+  const opt = document.querySelector(`#langSelect option[value="${code}"]`);
+  return opt ? opt.dataset.name : "English";
+}
+
+async function callGemini(dataUrl){
+  const base64Data = dataUrl.split(",")[1];
+  const mimeType = dataUrl.substring(5, dataUrl.indexOf(";"));
+
+  const langInstruction = langName(currentLang);
+
+  const prompt = `You are an expert agricultural plant pathologist helping a farmer diagnose a crop leaf photo.
+
+Look at the attached leaf image and respond ONLY with a single valid JSON object (no markdown fences, no extra text) with exactly this shape:
+
+{
+  "isLeaf": true or false,
+  "diseaseName": "short common name of the disease, or 'Healthy' if no disease visible",
+  "confidence": a number from 0 to 100 representing your confidence,
+  "severity": "healthy" or "mild" or "moderate" or "severe",
+  "cause": "one short sentence explaining the cause (fungal/bacterial/viral/pest/nutrient/environmental)",
+  "treatmentSteps": ["step 1", "step 2", "step 3"],
+  "languageUsed": "${langInstruction}"
+}
+
+Rules:
+- Write diseaseName, cause, and all treatmentSteps in ${langInstruction} language (not English, unless ${langInstruction} is English).
+- treatmentSteps should be 2 to 4 short, practical, low-cost actions a smallholder farmer can actually do.
+- If the image does not clearly show a plant leaf, set isLeaf to false and explain in cause field (still in ${langInstruction}).
+- Keep every field concise — this is read aloud to a farmer, not printed in a report.
+- confidence should reflect genuine uncertainty — do not always say 90+.
+- Return ONLY the JSON object, nothing else.`;
+
+  const response = await fetch(DIAGNOSE_ENDPOINT, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ mimeType, base64Data, prompt })
+  });
+
+  if (!response.ok){
+    const errBody = await response.text();
+    console.error("Diagnose function error:", errBody);
+    throw new Error("Could not reach the diagnosis service. Check your connection.");
+  }
+
+  const data = await response.json();
+  const rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text || "";
+  const cleaned = rawText.replace(/```json|```/g, "").trim();
+
+  let parsed;
+  try{
+    parsed = JSON.parse(cleaned);
+  }catch(e){
+    console.error("Failed to parse Gemini response:", rawText);
+    throw new Error("Got an unexpected response. Try capturing the photo again.");
+  }
+
+  return parsed;
+}
+
+/* =====================================================
+   RENDER RESULT
+===================================================== */
+function severityMeta(severity){
+  switch(severity){
+    case "healthy": return { emoji: "✅", cls: "", label: "Looking healthy" };
+    case "mild": return { emoji: "🌤️", cls: "warn", label: "Mild concern" };
+    case "moderate": return { emoji: "⚠️", cls: "warn", label: "Needs attention" };
+    case "severe": return { emoji: "🚨", cls: "danger", label: "Act soon" };
+    default: return { emoji: "🔍", cls: "", label: "Result" };
+  }
+}
+
+function renderResult(r){
+  const meta = severityMeta(r.severity);
+  const confidence = Math.max(0, Math.min(100, Math.round(r.confidence || 0)));
+
+  if (r.isLeaf === false){
+    screens.result.innerHTML = `
+      <img class="result-photo" src="${capturedDataUrl}" alt="captured leaf">
+      <div class="status-banner warn">
+        <div class="status-emoji">🤔</div>
+        <div>
+          <div class="status-title">Couldn't identify a leaf</div>
+          <div class="status-sub">${escapeHtml(r.cause || "Try centering one leaf clearly in the frame.")}</div>
+        </div>
+      </div>
+      <button class="scan-again" id="scanAgainBtn">↻ Try another photo</button>
+    `;
+    $("scanAgainBtn").addEventListener("click", resetToCamera);
+    return;
+  }
+
+  const stepsHtml = (r.treatmentSteps || []).map((s, i) => `
+    <li><span class="step-num">${i+1}</span><span>${escapeHtml(s)}</span></li>
+  `).join("");
+
+  const speakText = `${r.diseaseName}. ${r.cause}. ${(r.treatmentSteps||[]).join(". ")}`;
+
+  screens.result.innerHTML = `
+    <img class="result-photo" src="${capturedDataUrl}" alt="captured leaf">
+
+    <div class="status-banner ${meta.cls}">
+      <div class="status-emoji">${meta.emoji}</div>
+      <div>
+        <div class="status-title">${escapeHtml(r.diseaseName)}</div>
+        <div class="status-sub">${meta.label}</div>
+      </div>
+    </div>
+
+    <div class="confidence-row">
+      <span>Confidence</span>
+      <div class="confidence-bar"><div class="confidence-fill" style="width:${confidence}%"></div></div>
+      <span>${confidence}%</span>
+    </div>
+
+    <div class="card">
+      <h3>Likely cause</h3>
+      <p>${escapeHtml(r.cause || "—")}</p>
+    </div>
+
+    <div class="card">
+      <h3>What to do</h3>
+      <ul class="steps">${stepsHtml}</ul>
+    </div>
+
+    <div class="action-row">
+      <button class="btn btn-primary" id="speakBtn">🔊 Read aloud</button>
+      <button class="btn btn-secondary" id="scanAgainBtn2">↻ New scan</button>
+    </div>
+  `;
+
+  $("speakBtn").addEventListener("click", () => toggleSpeak(speakText));
+  $("scanAgainBtn2").addEventListener("click", resetToCamera);
+}
+
+function escapeHtml(str){
+  const d = document.createElement("div");
+  d.textContent = str;
+  return d.innerHTML;
+}
+
+/* =====================================================
+   VOICE
+===================================================== */
+function toggleSpeak(text){
+  const btn = $("speakBtn");
+  if (speakingNow){
+    window.speechSynthesis.cancel();
+    speakingNow = false;
+    btn.classList.remove("speaking");
+    btn.textContent = "🔊 Read aloud";
+    return;
+  }
+  const utterance = new SpeechSynthesisUtterance(text);
+  utterance.lang = currentLang;
+  utterance.rate = 0.95;
+  utterance.onend = () => {
+    speakingNow = false;
+    btn.classList.remove("speaking");
+    btn.textContent = "🔊 Read aloud";
+  };
+  speakingNow = true;
+  btn.classList.add("speaking");
+  btn.textContent = "⏸ Stop";
+  window.speechSynthesis.cancel();
+  window.speechSynthesis.speak(utterance);
+}
+
+/* =====================================================
+   NAVIGATION
+===================================================== */
+function resetToCamera(){
+  window.speechSynthesis.cancel();
+  speakingNow = false;
+  capturedDataUrl = null;
+  showScreen("camera");
+}
+
+function showToast(msg){
+  const t = document.createElement("div");
+  t.className = "toast";
+  t.textContent = msg;
+  document.getElementById("app").appendChild(t);
+  setTimeout(() => t.remove(), 3200);
+}
+
+/* =====================================================
+   INIT
+===================================================== */
+function init(){
+  startCamera();
+}
+
+window.addEventListener("load", init);
+window.addEventListener("beforeunload", () => {
+  if (stream) stream.getTracks().forEach(t => t.stop());
+});
+</script>
+</body>
+</html>
